@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEON RAIDER: GLOBAL PRO</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --neon: #00ffcc; --pink: #ff00ff; --gold: #ffcc00; --red: #ff3333; --bg: #020205; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; background-color: #000; font-family: 'Courier New', monospace; color: var(--neon); overflow: hidden; }
+        
+        .star-field { position: fixed; inset: 0; z-index: 0; background: var(--bg); background-image: linear-gradient(rgba(0, 255, 204, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 255, 204, 0.1) 1px, transparent 1px), radial-gradient(#fff 1px, transparent 2px); background-size: 60px 60px, 60px 60px, 300px 300px; animation: moveBack 25s linear infinite; }
+        @keyframes moveBack { from { background-position: 0 0; } to { background-position: 600px 1200px; } }
+        
+        #auth-screen { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .auth-box { background: rgba(0,0,0,0.9); border: 2px solid var(--neon); padding: 30px; border-radius: 10px; display: flex; flex-direction: column; gap: 15px; width: 320px; box-shadow: 0 0 20px var(--neon); }
+        .auth-box input { background: #111; border: 1px solid var(--neon); color: white; padding: 10px; outline: none; width: 100%; box-sizing: border-box; }
+        .auth-box button { background: var(--neon); border: none; padding: 10px; cursor: pointer; font-weight: bold; color: black; width: 100%; }
+        .auth-check { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; user-select: none; cursor: pointer; }
+
+        #game-ui { display: none; flex-direction: column; align-items: center; justify-content: center; height: 100vh; position: relative; z-index: 10; }
+        .main-frame { display: flex; background: rgba(0,0,0,0.85); border: 2px solid var(--neon); box-shadow: 0 0 30px var(--neon); padding: 20px; border-radius: 12px; width: 950px; gap: 20px; backdrop-filter: blur(10px); }
+        
+        #drill-target { width: 140px; height: 140px; border: 3px solid var(--neon); border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 50px; transition: 0.05s; user-select: none; position: relative; background: rgba(0, 255, 204, 0.05); }
+        #drill-target:active { transform: scale(0.92); border-color: var(--pink); }
+        
+        .panel { background: #050505; border: 1px solid #333; padding: 10px; overflow-y: auto; box-sizing: border-box; }
+        #shop-container { height: 220px; display: flex; flex-direction: column; gap: 5px; }
+        #lb-data { height: 160px; font-size: 0.8rem; }
+        
+        .shop-item { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.03); border: 1px solid var(--neon); padding: 8px; border-radius: 4px; cursor: pointer; }
+        .shop-item:hover { background: var(--neon); color: #000; }
+        .shop-item.locked { opacity: 0.3; pointer-events: none; }
+
+        .top-btns { position: absolute; top: 20px; right: 20px; display: flex; gap: 10px; z-index: 100; }
+        .ui-btn { background: transparent; border: 1px solid var(--neon); color: var(--neon); padding: 8px 15px; cursor: pointer; border-radius: 4px; font-weight: bold; }
+        .ui-btn:hover { background: var(--neon); color: #000; }
+        .logout-btn { border-color: var(--red); color: var(--red); }
+        .logout-btn:hover { background: var(--red); color: #fff; }
+
+        #rebirth-btn { background: var(--gold); color: #000; font-weight: bold; border: none; padding: 12px; margin-top: 5px; cursor: pointer; border-radius: 4px; display: none; text-align: center; }
+        .lb-row { display: flex; justify-content: space-between; border-bottom: 1px solid #222; padding: 4px 0; }
+        .lb-row.me { color: var(--pink); border-left: 2px solid var(--pink); padding-left: 5px; background: rgba(255, 0, 255, 0.05); }
+    </style>
+</head>
+<body>
+
+    <div class="star-field"></div>
+
+    <div id="auth-screen">
+        <h1 style="letter-spacing: 5px; color: var(--neon);">SYSTEM ACCESS</h1>
+        <form class="auth-box" onsubmit="return false;">
+            <input type="email" id="auth-email" name="username" placeholder="Email" autocomplete="username" required>
+            <input type="password" id="auth-pass" name="password" placeholder="Password" autocomplete="current-password" required>
+            
+            <label class="auth-check">
+                <input type="checkbox" id="save-pass"> Save password to browser?
+            </label>
+
+            <button type="button" onclick="handleAuth('login')">LOGIN</button>
+            <button type="button" style="background: var(--pink);" onclick="handleAuth('signup')">REGISTER</button>
+            <div id="auth-msg" style="font-size: 0.7rem; color: var(--red); text-align: center;"></div>
+        </form>
+    </div>
+
+    <div class="top-btns" id="top-ui" style="display:none;">
+        <button class="ui-btn" onclick="changeUsername()">CHANGE USERNAME</button>
+        <button class="ui-btn logout-btn" onclick="logout()">LOGOUT</button>
+    </div>
+
+    <div id="game-ui">
+        <h1 style="letter-spacing: 10px; margin-bottom: 5px;">NEON RAIDER</h1>
+        <div id="stats-bar" style="display:flex; gap:20px; margin-bottom:10px;">
+            <div id="combo-meter">COMBO: X1.0</div>
+            <div id="rebirth-meter" style="color:var(--gold)">REBIRTHS: 0</div>
+            <div id="user-display" style="color:var(--neon); opacity: 0.8;">ID: Raider</div>
+        </div>
+        <div id="status-msg" style="color:var(--red); height: 20px; font-size: 0.8rem; font-weight: bold;"></div>
+        <div class="main-frame">
+            <div style="flex:1; display:flex; flex-direction:column; align-items:center; border-right: 1px solid #222; padding-right: 20px;">
+                <div id="drill-target" onmousedown="mine()">💎</div>
+                <div style="margin-top: 20px; font-size: 0.8rem;">DEPTH: <span id="depth-txt">0.00</span> KM</div>
+                <div style="margin-top: 10px; font-size: 1.8rem; font-weight: bold;">$ <span id="matter-txt" style="color:var(--pink);">0</span></div>
+            </div>
+            <div style="flex:1.2; display:flex; flex-direction:column; gap:10px;">
+                <div style="font-size: 0.8rem; color: var(--gold);">AVAILABLE UPGRADES</div>
+                <div id="shop-container" class="panel"></div>
+                <div id="rebirth-btn" onclick="doRebirth()">🌟 REBIRTH (Cost: $1,000,000) 🌟</div>
+                <div style="font-size: 0.8rem; color: var(--gold);">TOP 30 GLOBAL RANKINGS</div>
+                <div id="lb-data" class="panel"></div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const SUPABASE_URL = 'https://otdtyzgxhgviwdxxspre.supabase.co'; 
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im90ZHR5emd4aGd2aXdkeHhzcHJlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzEwMTE0MjIsImV4cCI6MjA4NjU4NzQyMn0.OBgYtxGjiMbpgmHupGdjByKRf_L_8DewMuOV97gqFY0'; 
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let state = { matter: 0, depth: 0, power: 1, auto: 0, combo: 1, lastClick: 0, clickCount: 0, rebirths: 0 };
+    let owned = { p1:0, a1:0, p2:0, a2:0, p3:0, a3:0 };
+    let sessionUser = null;
+    let botLock = false;
+    let clickHistory = [];
+
+    const UPGRADES = [
+        { id: 'p1', name: 'Micro Drill', type: 'power', baseCost: 20, value: 1 },
+        { id: 'a1', name: 'Auto-Bot V1', type: 'auto', baseCost: 100, value: 1 },
+        { id: 'p2', name: 'Laser Core', type: 'power', baseCost: 500, value: 5 },
+        { id: 'a2', name: 'Mining Rig', type: 'auto', baseCost: 2500, value: 10 },
+        { id: 'p3', name: 'Plasma Cutter', type: 'power', baseCost: 10000, value: 50 },
+        { id: 'a3', name: 'Star Station', type: 'auto', baseCost: 50000, value: 200 }
+    ];
+
+    async function handleAuth(type) {
+        const email = document.getElementById('auth-email').value;
+        const password = document.getElementById('auth-pass').value;
+        const saveCheck = document.getElementById('save-pass').checked;
+        const msg = document.getElementById('auth-msg');
+        
+        try {
+            const { data, error } = type === 'login' 
+                ? await sb.auth.signInWithPassword({ email, password })
+                : await sb.auth.signUp({ email, password });
+            
+            if (error) throw error;
+            if (data.user) {
+                // Browserul va oferi salvarea parolei doar dacă nu curățăm câmpurile imediat
+                if(!saveCheck) { document.getElementById('auth-pass').value = ""; }
+                location.reload();
+            }
+        } catch (e) { msg.innerText = e.message; }
+    }
+
+    async function init() {
+        const { data: { user } } = await sb.auth.getUser();
+        if (user) {
+            sessionUser = user;
+            document.getElementById('auth-screen').style.display = 'none';
+            document.getElementById('game-ui').style.display = 'flex';
+            document.getElementById('top-ui').style.display = 'flex';
+            document.getElementById('user-display').innerText = `ID: ${user.user_metadata.username || user.email.split('@')[0]}`;
+            await loadData();
+            updateLB();
+        }
+    }
+    init();
+
+    async function changeUsername() {
+        const newName = prompt("Enter new username (3-12 characters):");
+        if (!newName || newName.length < 3 || newName.length > 12) return alert("Invalid username.");
+        
+        const { error: authError } = await sb.auth.updateUser({ data: { username: newName } });
+
+        if (!authError) {
+            await sb.from('leaderboard').upsert({ 
+                id: sessionUser.id, 
+                username: newName,
+                matter: Math.floor(state.matter)
+            });
+            document.getElementById('user-display').innerText = `ID: ${newName}`;
+            alert("Username updated!");
+            updateLB();
+        }
+    }
+
+    async function loadData() {
+        const { data } = await sb.from('leaderboard').select('*').eq('id', sessionUser.id).maybeSingle();
+        if (data) {
+            state.matter = data.matter || 0;
+            state.depth = data.depth || 0;
+            state.rebirths = data.rebirths || 0;
+            if (data.upgrades) {
+                owned = data.upgrades;
+                recalculateStats();
+            }
+            updateUI();
+        }
+    }
+
+    function recalculateStats() {
+        state.power = 1; state.auto = 0;
+        UPGRADES.forEach(u => {
+            if (owned[u.id]) {
+                if(u.type === 'power') state.power += owned[u.id] * u.value;
+                else state.auto += owned[u.id] * u.value;
+            }
+        });
+    }
+
+    async function saveToCloud() {
+        if (!sessionUser || botLock) return;
+        await sb.from('leaderboard').upsert({ 
+            id: sessionUser.id, 
+            username: sessionUser.user_metadata?.username || sessionUser.email.split('@')[0], 
+            matter: Math.floor(state.matter), 
+            depth: state.depth,
+            rebirths: state.rebirths,
+            upgrades: owned
+        });
+    }
+
+    function mine() {
+        if(botLock) return;
+        const now = Date.now();
+        if (state.lastClick > 0) {
+            const diff = now - state.lastClick;
+            clickHistory.push(diff);
+            if (clickHistory.length > 20) clickHistory.shift();
+            if (diff < 50) state.clickCount++;
+            else state.clickCount = Math.max(0, state.clickCount - 1);
+            if (clickHistory.length === 20) {
+                const avg = clickHistory.reduce((a,b) => a+b) / 20;
+                const variance = clickHistory.reduce((a,b) => a + Math.pow(b - avg, 2), 0) / 20;
+                if (variance < 2 && avg < 100) return triggerLock("BOT PATTERN DETECTED");
+            }
+        }
+        if (state.clickCount > 15) return triggerLock("TOO FAST");
+        if (now - state.lastClick < 400) state.combo = Math.min(state.combo + 0.02, 5.0);
+        else state.combo = 1.0;
+        state.lastClick = now;
+        let gain = state.power * state.combo * (1 + (state.rebirths * 5));
+        state.matter += gain;
+        state.depth += (gain / 5000);
+        updateUI();
+    }
+
+    function triggerLock(msg) {
+        botLock = true;
+        document.getElementById('status-msg').innerText = msg;
+        setTimeout(() => { botLock = false; state.clickCount = 0; clickHistory = []; document.getElementById('status-msg').innerText = ""; }, 3000);
+    }
+
+    function buyItem(id) {
+        const item = UPGRADES.find(u => u.id === id);
+        const cost = Math.floor(item.baseCost * Math.pow(1.3, owned[id] || 0));
+        if(state.matter >= cost) {
+            state.matter -= cost;
+            owned[id] = (owned[id] || 0) + 1;
+            recalculateStats();
+            updateUI();
+            saveToCloud();
+        }
+    }
+
+    function doRebirth() {
+        if(state.matter >= 1000000) {
+            state.rebirths++;
+            state.matter = 0; state.depth = 0;
+            Object.keys(owned).forEach(k => owned[k] = 0);
+            recalculateStats();
+            updateUI();
+            saveToCloud();
+        }
+    }
+
+    function updateUI() {
+        document.getElementById('matter-txt').innerText = Math.floor(state.matter).toLocaleString();
+        document.getElementById('depth-txt').innerText = state.depth.toFixed(2);
+        document.getElementById('combo-meter').innerText = `COMBO: X${state.combo.toFixed(1)}`;
+        document.getElementById('rebirth-meter').innerText = `REBIRTHS: ${state.rebirths}`;
+        document.getElementById('rebirth-btn').style.display = state.matter >= 1000000 ? 'block' : 'none';
+        const shop = document.getElementById('shop-container');
+        shop.innerHTML = UPGRADES.map(u => {
+            const cost = Math.floor(u.baseCost * Math.pow(1.3, owned[u.id] || 0));
+            return `<div class="shop-item ${state.matter < cost ? 'locked' : ''}" onclick="buyItem('${u.id}')">
+                <span>${u.name} (Lvl ${owned[u.id] || 0})</span>
+                <span>$${cost.toLocaleString()}</span>
+            </div>`;
+        }).join('');
+    }
+
+    async function updateLB() {
+        const { data } = await sb.from('leaderboard').select('username, matter').order('matter', { ascending: false }).limit(30);
+        if (data) {
+            const myName = sessionUser.user_metadata.username || sessionUser.email.split('@')[0];
+            document.getElementById('lb-data').innerHTML = data.map((i, idx) => `
+                <div class="lb-row ${i.username === myName ? 'me' : ''}">
+                    <span>#${idx+1} ${i.username}</span>
+                    <span style="color:var(--gold)">$${Math.floor(i.matter).toLocaleString()}</span>
+                </div>
+            `).join('');
+        }
+    }
+
+    async function logout() { await saveToCloud(); await sb.auth.signOut(); location.reload(); }
+
+    setInterval(() => { if(state.auto > 0 && !botLock) { state.matter += (state.auto / 10) * (1 + state.rebirths * 5); updateUI(); } }, 100);
+    setInterval(saveToCloud, 10000);
+    setInterval(updateLB, 15000);
+    window.addEventListener('keydown', (e) => { if(e.code === 'Space') { e.preventDefault(); mine(); } });
+</script>
+</body>
+</html>
